@@ -6,7 +6,7 @@
 ###################################################
 
 # VERSION
-version="1.7.2"
+version="1.7.3"
 
 ###################################################
 # VARIABLES
@@ -18,11 +18,11 @@ github_version_file="https://raw.githubusercontent.com/zoot101/snapraid-daily/re
 ###################################################
 # RETURN CODES
 ###################################################
-success_code=0                      # Success
-error_code=1                        # All Errors
-already_in_use_code=2               # SnapRAID Already in use
-files_modified_during_sync_code=3   # Files Modified During Sync
-thresholds_exceeded_code=5          # Deletion/Moved Thresholds exceeded
+success_code=0                    # Success
+error_code=1                      # All Errors
+already_in_use_code=2             # SnapRAID Already in use
+files_modified_during_sync_code=3 # Files Modified During Sync
+thresholds_exceeded_code=5        # Deletion/Moved Thresholds exceeded
 
 # Modern Error Handling
 set -euo pipefail
@@ -37,24 +37,24 @@ main() {
 
   # Parse Input Arguments
   parse_arguments "$@"
-  
+
   # Read & Check Config File, Check for an Update (if enabled) & Check Dependencies
   read_config_file
   check_for_update
   check_dependencies
-  
+
   # Generate Logfiles for Analysis
   generate_logfiles
-  
+
   # Start Email log and print greeting
   print_greeting
- 
+
   # Check the intial status for errors or if touch is needed
   initial_status_check
-  
+
   # Run Start Hook (if given)
   run_start_hooks
- 
+
   # Run Touch if it is required, check for deletion/moved thresholds
   # and then sync the array. Only if the --scrub-only is not selected
   if [[ "${scrub_only}" == "no" ]]; then
@@ -62,12 +62,12 @@ main() {
     check_array_for_changes_and_thresholds
     sync_array
   fi
-  
+
   # Scrub & Check the output for errors if --sync-only is not selected
   if [[ "${sync_only}" == "no" ]]; then
     scrub_array
   fi
-  
+
   # Run End Hook (if given)
   run_end_hooks
 
@@ -129,7 +129,7 @@ check_content_files_exist() {
     line="${line#"${line%%[![:space:]]*}"}"
     line="${line%%#*}"
     if [[ -z "${line}" || "$line" == \#* ]]; then continue; fi
-  
+
     # Only process lines starting with "content"
     if [[ "$line" == content[[:space:]]* ]]; then
 
@@ -158,7 +158,7 @@ check_content_files_exist() {
         exit "$error_code"
       fi
     fi
-  done < "${snapraid_config_file_path}"
+  done <"${snapraid_config_file_path}"
 }
 
 ###################################################
@@ -188,18 +188,17 @@ generate_logfiles() {
   tmp_file_prefix="snapraid-daily.XXXXX.txt"
 
   # Generate Logfiles - Export main_logfile to allow hooks to write to it
-  main_logfile="$( mktemp -t "${tmp_file_prefix}" )"
-  status_command_logfile="$( mktemp -t "${tmp_file_prefix}" )"
-  scrub_command_logfile="$( mktemp -t "${tmp_file_prefix}" )"
-  sync_command_logfile="$( mktemp -t "${tmp_file_prefix}" )"
-  touch_command_logfile="$( mktemp -t "${tmp_file_prefix}" )"
-  diff_command_logfile="$( mktemp -t "${tmp_file_prefix}" )"
+  main_logfile="$(mktemp -t "${tmp_file_prefix}")"
+  status_command_logfile="$(mktemp -t "${tmp_file_prefix}")"
+  scrub_command_logfile="$(mktemp -t "${tmp_file_prefix}")"
+  sync_command_logfile="$(mktemp -t "${tmp_file_prefix}")"
+  touch_command_logfile="$(mktemp -t "${tmp_file_prefix}")"
+  diff_command_logfile="$(mktemp -t "${tmp_file_prefix}")"
   export main_logfile
 
   # Extra Logfiles Required for Inserting Differences in Email Report
-  main_logfile_without_diff="$( mktemp -t "${tmp_file_prefix}" )"
-  sync_changes_log="$( mktemp -t "${tmp_file_prefix}" )"
-  scrub_changes_log="$( mktemp -t "${tmp_file_prefix}" )"
+  sync_changes_log="$(mktemp -t "${tmp_file_prefix}")"
+  scrub_changes_log="$(mktemp -t "${tmp_file_prefix}")"
 }
 
 ##################################################
@@ -208,7 +207,7 @@ generate_logfiles() {
 snapraid_status_cmd() {
   # Call Snapraid Status using the "-l" option
   if [[ $quiet_option == "yes" ]]; then
-    "${snapraid_binary_path}" -c "${snapraid_config_file_path}" -l "${status_command_logfile}" -qq status &> /dev/null || true
+    "${snapraid_binary_path}" -c "${snapraid_config_file_path}" -l "${status_command_logfile}" -qq status &>/dev/null || true
   else
     "${snapraid_binary_path}" -c "${snapraid_config_file_path}" -l "${status_command_logfile}" -qq status || true
   fi
@@ -246,9 +245,9 @@ snapraid_spin_down_disks() {
 
 # Call snapraid touch to update timestamps. Suppress all output if --quiet option is set
 snapraid_touch_cmd() {
-  snapraid_touch_args=( -c "${snapraid_config_file_path}" -v -l "${touch_command_logfile}" )
+  snapraid_touch_args=(-c "${snapraid_config_file_path}" -v -l "${touch_command_logfile}")
   if [[ $quiet_option == "yes" ]]; then
-    snapraid_touch_args+=( -qqqq )
+    snapraid_touch_args+=(-qqqq)
   fi
 
   # No "|| true" here for touch, as the touch command below requires its return status
@@ -258,27 +257,27 @@ snapraid_touch_cmd() {
 
 # Call snapraid diff - Suppress all output if the -q, --quiet option is set
 snapraid_diff_cmd() {
-  snapraid_diff_args=( -c "${snapraid_config_file_path}" -v -l "${diff_command_logfile}" ) 
+  snapraid_diff_args=(-c "${snapraid_config_file_path}" -v -l "${diff_command_logfile}")
   if [[ $quiet_option == "yes" ]]; then
-    snapraid_diff_args+=( -qqqq )
+    snapraid_diff_args+=(-qqqq)
   fi
   "${snapraid_binary_path}" "${snapraid_diff_args[@]}" diff || true
 
   # Get the numbers and exit status from analyzing the command logfile
-  number_equal=$( awk -F ":" '/^summary:equal:/ {print $3}' "${diff_command_logfile}")
-  number_added=$( awk -F ":" '/^summary:added:/ {print $3}' "${diff_command_logfile}")
-  number_removed=$( awk -F ":" '/^summary:removed:/ {print $3}' "${diff_command_logfile}")
-  number_updated=$( awk -F ":" '/^summary:updated:/ {print $3}' "${diff_command_logfile}")
-  number_moved=$( awk -F ":" '/^summary:moved:/ {print $3}' "${diff_command_logfile}")
-  number_copied=$( awk -F ":" '/^summary:copied:/ {print $3}' "${diff_command_logfile}")
-  number_relocated=$( awk -F ":" '/^summary:relocated:/ {print $3}' "${diff_command_logfile}")
-  number_restored=$( awk -F ":" '/^summary:restored:/ {print $3}' "${diff_command_logfile}")
-  diff_exit_status=$( awk -F ":" '/^summary:exit:/ {print $3}' "${diff_command_logfile}")
+  number_equal=$(awk -F ":" '/^summary:equal:/ {print $3}' "${diff_command_logfile}")
+  number_added=$(awk -F ":" '/^summary:added:/ {print $3}' "${diff_command_logfile}")
+  number_removed=$(awk -F ":" '/^summary:removed:/ {print $3}' "${diff_command_logfile}")
+  number_updated=$(awk -F ":" '/^summary:updated:/ {print $3}' "${diff_command_logfile}")
+  number_moved=$(awk -F ":" '/^summary:moved:/ {print $3}' "${diff_command_logfile}")
+  number_copied=$(awk -F ":" '/^summary:copied:/ {print $3}' "${diff_command_logfile}")
+  number_relocated=$(awk -F ":" '/^summary:relocated:/ {print $3}' "${diff_command_logfile}")
+  number_restored=$(awk -F ":" '/^summary:restored:/ {print $3}' "${diff_command_logfile}")
+  diff_exit_status=$(awk -F ":" '/^summary:exit:/ {print $3}' "${diff_command_logfile}")
 
   # Check if any of the above are undefined, or if the exit status is not expected
-  if [[ -z ${number_equal} || -z ${number_added} || -z ${number_removed} || -z ${number_relocated} || \
-        -z ${number_updated} || -z ${number_moved} || -z ${number_copied} || \
-        -z ${number_copied} || -z ${number_restored} || -z "${diff_exit_status}" ]]; then
+  if [[ -z ${number_equal} || -z ${number_added} || -z ${number_removed} || -z ${number_relocated} ||
+    -z ${number_updated} || -z ${number_moved} || -z ${number_copied} || -z ${number_restored} ||
+    -z "${diff_exit_status}" ]]; then
     log_to_email_time "Problem with Diff Command - Stopping"
     log_to_email_time "Diff Command Logfile Is attached..."
     log_to_email ""
@@ -286,8 +285,8 @@ snapraid_diff_cmd() {
     notify_of_warning "SnapRAID-DAILY: Diff Warning(s)" "${diff_command_logfile}"
     clean_up_logfiles
     exit $error_code
-  elif [[ "${diff_exit_status}" != "diff" && "${diff_exit_status}" != "equal" && \
-          "${diff_exit_status}" != "unsynced" ]]; then
+  elif [[ "${diff_exit_status}" != "diff" && "${diff_exit_status}" != "equal" &&
+    "${diff_exit_status}" != "unsynced" ]]; then
     log_to_email_time "Unexpected Exit Status for Diff - Stopping"
     log_to_email_time "It should be either \"diff\", \"equal\" or \"unsynced\""
     log_to_email_time "Diff Command Logfile Is attached..."
@@ -296,52 +295,52 @@ snapraid_diff_cmd() {
     notify_of_warning "SnapRAID-DAILY: Diff Warning(s)" "${diff_command_logfile}"
     clean_up_logfiles
     exit $error_code
-  fi    
+  fi
 }
 
 # Call snapraid sync
 snapraid_sync_cmd() {
-  snapraid_sync_args=( -c "${snapraid_config_file_path}" -v -l "${sync_command_logfile}")
+  snapraid_sync_args=(-c "${snapraid_config_file_path}" -v -l "${sync_command_logfile}")
 
   # Check for force_zero, force_empty, force_uuid, or force_nocopy inputs
   if [[ "${force_zero}" == "yes" ]]; then
-    snapraid_sync_args+=( --force-zero )
+    snapraid_sync_args+=(--force-zero)
     log_to_email_time "SYNC WARNING: --force-zero is enabled."
-  fi 
+  fi
   if [[ "${force_empty}" == "yes" ]]; then
-    snapraid_sync_args+=( --force-empty )
+    snapraid_sync_args+=(--force-empty)
     log_to_email_time "SYNC WARNING: --force-empty is enabled."
   fi
   if [[ "${force_uuid}" == "yes" ]]; then
-    snapraid_sync_args+=( --force-uuid )
+    snapraid_sync_args+=(--force-uuid)
     log_to_email_time "SYNC WARNING: --force-uuid is enabled."
   fi
 
   # Add Pre-Hash Step (On by default), however disable if the force_nocopy is enabled
   if [[ "${sync_pre_hash}" == "yes" ]]; then
     if [[ "${force_nocopy}" == "no" ]]; then
-      snapraid_sync_args+=( -h )
+      snapraid_sync_args+=(-h)
     else
       log_to_email_time "SYNC WARNING: Disabling Pre-Hash as force_nocopy is enabled."
     fi
   fi
   if [[ "${force_nocopy}" == "yes" ]]; then
-    snapraid_sync_args+=( --force-nocopy )
+    snapraid_sync_args+=(--force-nocopy)
     log_to_email_time "SYNC WARNING: --force-nocopy is enabled."
   fi
- 
+
   # Suppress all output if the -q, --quiet option is set, then call sync
   if [[ $quiet_option == "yes" ]]; then
-    snapraid_sync_args+=( -qqqq )
+    snapraid_sync_args+=(-qqqq)
   fi
   "${snapraid_binary_path}" "${snapraid_sync_args[@]}" sync || true
 }
 
 # Call snapraid scrub - suppress output if quiet option is used
 snapraid_scrub_cmd() {
-  snapraid_scrub_args=( -c "${snapraid_config_file_path}" -v -p "$scrub_percent" -o "$scrub_age" -l "${scrub_command_logfile}" ) 
+  snapraid_scrub_args=(-c "${snapraid_config_file_path}" -v -p "$scrub_percent" -o "$scrub_age" -l "${scrub_command_logfile}")
   if [[ $quiet_option == "yes" ]]; then
-    snapraid_scrub_args+=( -qqqq )
+    snapraid_scrub_args+=(-qqqq)
   fi
   "${snapraid_binary_path}" "${snapraid_scrub_args[@]}" scrub || true
 }
@@ -440,7 +439,7 @@ read_config_file() {
   if [[ -z "${snapraid_config_file_path}" ]]; then
     if [[ ! -r "/etc/snapraid.conf" ]]; then
       error "snapraid_config_file_path missing in config and default of /etc/snapraid.conf not found/readable - Exiting"
-    else 
+    else
       log "WARNING: snapraid_config_file_path not defined in config - Using /etc/snapraid.conf"
       snapraid_config_file_path="/etc/snapraid.conf"
     fi
@@ -467,6 +466,9 @@ read_config_file() {
     error "deletion_threshold value" "${deletion_threshold}" "is invalid. It should be a number >=0"
   fi
 
+  # Force base 10 so a value written as 08 is read as eight, not taken as invalid arithmetic
+  deletion_threshold=$((10#${deletion_threshold}))
+
   # Check Moved Threshold
   if [[ -z "${moved_threshold}" ]]; then
     log "WARNING: moved_threshold not defined in snapraid-daily.conf - Using 100 by default"
@@ -475,6 +477,9 @@ read_config_file() {
     error "moved_threshold value" "${moved_threshold}" "is invalid. It should be a number >=0"
   fi
 
+  # Force base 10 so a value written as 08 is read as eight, not taken as invalid arithmetic
+  moved_threshold=$((10#${moved_threshold}))
+
   # Check Updated Threshold
   if [[ -z "${updated_threshold}" ]]; then
     log "WARNING: updated_threshold not defined in snapraid-daily.conf - Using 100 by default"
@@ -482,6 +487,9 @@ read_config_file() {
   elif ! is_number "$updated_threshold"; then
     error "updated_threshold value" "${updated_threshold}" "is invalid. It should be a number >=0"
   fi
+
+  # Force base 10 so a value written as 08 is read as eight, not taken as invalid arithmetic
+  updated_threshold=$((10#${updated_threshold}))
 
   # Check for a Scrub Percent. default to 8%, sanity check its between 0 and 100
   if [[ -z "${scrub_percent}" ]]; then
@@ -497,9 +505,10 @@ read_config_file() {
     scrub_age=21
   elif ! is_number "$scrub_age"; then
     error "scrub_age value:" "$scrub_age" "is invalid - It should be a number >=0"
-  elif [[ $scrub_age -lt 0 ]]; then
-    error "scrub_age cannot be a negative number - Exiting"
   fi
+
+  # Force base 10 so a value written as 08 is read as eight, not taken as invalid arithmetic
+  scrub_age=$((10#${scrub_age}))
 
   # Check for disable_emails_on_success, default to no. Sanity check it's "yes" or "no"
   if [[ -z "${disable_emails_on_success}" ]]; then
@@ -580,21 +589,49 @@ read_config_file() {
   elif [[ "${spin_down_disks}" != "yes" && "${spin_down_disks}" != "no" ]]; then
     error "Specified invalid spin_down_disks in config file - It should be either \"yes\" or \"no\""
   fi
-  
+
   # Check Start/End/Notfication hooks to see if they are defined
   get_number_of_hooks "start_hook"
   get_number_of_hooks "end_hook"
   get_number_of_hooks "notification_hook"
 }
 
+# Compare two MAJOR.MINOR.PATCH version strings - success if the first is newer than the second
+version_is_newer() {
+  local candidate="${1}"
+  local reference="${2}"
+  local c_major c_minor c_patch r_major r_minor r_patch field
+
+  IFS='.' read -r c_major c_minor c_patch _ <<<"${candidate}"
+  IFS='.' read -r r_major r_minor r_patch _ <<<"${reference}"
+
+  # A missing field counts as zero, so 1.8 is read as 1.8.0
+  c_minor="${c_minor:-0}"
+  c_patch="${c_patch:-0}"
+  r_minor="${r_minor:-0}"
+  r_patch="${r_patch:-0}"
+
+  # If any field is not a plain number the comparison means nothing - report no update instead
+  for field in "${c_major}" "${c_minor}" "${c_patch}" "${r_major}" "${r_minor}" "${r_patch}"; do
+    if ! is_number "${field}"; then return 1; fi
+  done
+
+  # Force base 10 per field so 08 reads as eight, then compare as one number
+  local c_number r_number
+  printf -v c_number '%d%03d%03d' "$((10#${c_major}))" "$((10#${c_minor}))" "$((10#${c_patch}))"
+  printf -v r_number '%d%03d%03d' "$((10#${r_major}))" "$((10#${r_minor}))" "$((10#${r_patch}))"
+
+  [[ ${c_number} -gt ${r_number} ]]
+}
+
 # Check for Update via Github Page if not disabled in the config and if curl is installed
 check_for_update() {
   update_available="no"
   if [[ "${disable_update_check}" == "no" ]] && is_installed curl; then
-    local_script_version="$(sed 's/\.//g;s/~//;s/beta[0-9]*//' <<<"${version}")"
-    if github_version=$(curl --silent --retry 3 "${github_version_file}"); then
-      github_script_version="$(sed 's/\.//g;s/~//;s/beta[0-9]*//' <<<"${github_version}")"
-      if is_number "${github_script_version}" && [[ "${github_script_version}" -gt "${local_script_version}" ]]; then
+    # Keep the request bounded so an unroutable address cannot hold up the run
+    if github_version=$(curl --silent --connect-timeout 5 --max-time 10 --retry 3 "${github_version_file}"); then
+      github_version="${github_version//[[:space:]]/}"
+      if version_is_newer "${github_version}" "${version}"; then
         update_available="yes"
       fi
     else
@@ -620,7 +657,7 @@ check_dependencies() {
   fi
 
   # Check all dependencies - Disable emails if mutt is not installed or in $PATH
-  local dependencies=( "grep" "tee" "awk" "sed" "mktemp" "date" "dirname" "readlink" "whoami")
+  local dependencies=("grep" "tee" "awk" "sed" "mktemp" "date" "dirname" "readlink" "whoami")
   for cmd in "${dependencies[@]}"; do
     if ! is_installed "${cmd}"; then error "${cmd} not installed or found in \$PATH - Exiting..."; fi
   done
@@ -668,7 +705,8 @@ print_help() {
   log ""
   log "  -fz, --force-zero           Run Sync with --force-zero active."
   log ""
-  log "  -fe, --force-empty          Run Sync with --force-empty active. Useful"
+  log "  -fe, --force-empty          Run Sync with --force-empty active. Useful when a"
+  log "                              disk has been emptied intentionally."
   log ""
   log "  -fu, --force-uuid           Run Sync with --force-uuid active."
   log ""
@@ -678,90 +716,93 @@ print_help() {
   log "  Main Script:                snapraid-daily(1)      $ man snapraid-daily"
   log "  Config File:                snapraid-daily.conf(1) $ man snapraid-daily.conf"
   log ""
-  exit $success_code
 }
 
 # Function to Parse Input Arguments to the Script - Unset variables 1st
 parse_arguments() {
 
   # Check for valid input arguments
-  while (( ${#} )); do
+  while ((${#})); do
     case "${1}" in
 
-      # Check for Sync Only
-      -s|--sync-only)
-        sync_only="yes"
+    # Check for Sync Only
+    -s | --sync-only)
+      sync_only="yes"
       ;;
 
-      # Check for Scrub Only
-      -c|--scrub-only)
-        scrub_only="yes"
+    # Check for Scrub Only
+    -c | --scrub-only)
+      scrub_only="yes"
       ;;
 
-      # Check for Override Thresholds
-      -o|--override-thresholds)
-        override_thresholds="yes"
+    # Check for Override Thresholds
+    -o | --override-thresholds)
+      override_thresholds="yes"
       ;;
 
-      # Check for Quiet Option
-      -q|--quiet)
-        quiet_option="yes"
+    # Check for Quiet Option
+    -q | --quiet)
+      quiet_option="yes"
       ;;
 
-      # Check if the default config is overriden, also check if the file is empty or doesn't exist
-      -f|--config)
-        shift 1
-        if (( $# == 0 )); then
-          log "ERROR: Specified custom config file, but none given - Exiting"
-          print_help
-        elif [[ ! -f "${1}" ]]; then
-          log "ERROR: Specified custom config file, but given file does not exist - Exiting"
-          print_help
-        else
-          custom_config_file="${1}"
-        fi
-      ;;
-
-      # Disable Touch
-      -d|--disable-touch)
-        disable_touch="yes"
-      ;;
-
-      # Ignore Script User
-      -i|--ignore-user)
-        ignore_script_user="yes"
-      ;;
-
-      # Check for Help
-      -h|--help)
+    # Check if the default config is overriden, also check if the file is empty or doesn't exist
+    -f | --config)
+      shift 1
+      if (($# == 0)); then
+        log "ERROR: Specified custom config file, but none given - Exiting"
         print_help
-      ;;
-
-      # Check for Force Zero
-      -fz|--force-zero)
-        force_zero_arg="yes"
-      ;;
-
-      # Check for Force Empty
-      -fe|--force-empty)
-        force_empty_arg="yes"
-      ;;
-
-      # Check for Force UUID
-      -fu|--force-uuid)
-        force_uuid_arg="yes"
-      ;;
-
-      # Check for Force No-Copy
-      -fn|--force-nocopy)
-        force_nocopy_arg="yes"
-      ;;
-
-      # Check for an Unrecognised Argument
-      *)
-        log "Invalid Input Argument:" "${1}"
-        log ""
+        exit $error_code
+      elif [[ ! -f "${1}" ]]; then
+        log "ERROR: Specified custom config file, but given file does not exist - Exiting"
         print_help
+        exit $error_code
+      else
+        custom_config_file="${1}"
+      fi
+      ;;
+
+    # Disable Touch
+    -d | --disable-touch)
+      disable_touch="yes"
+      ;;
+
+    # Ignore Script User
+    -i | --ignore-user)
+      ignore_script_user="yes"
+      ;;
+
+    # Check for Help
+    -h | --help)
+      print_help
+      exit $success_code
+      ;;
+
+    # Check for Force Zero
+    -fz | --force-zero)
+      force_zero_arg="yes"
+      ;;
+
+    # Check for Force Empty
+    -fe | --force-empty)
+      force_empty_arg="yes"
+      ;;
+
+    # Check for Force UUID
+    -fu | --force-uuid)
+      force_uuid_arg="yes"
+      ;;
+
+    # Check for Force No-Copy
+    -fn | --force-nocopy)
+      force_nocopy_arg="yes"
+      ;;
+
+    # Check for an Unrecognised Argument
+    *)
+      log "Invalid Input Argument:" "${1}"
+      log ""
+      print_help
+      exit $error_code
       ;;
     esac
     shift 1
@@ -784,6 +825,7 @@ parse_arguments() {
     log "-s|--sync-only & -c|--scrub-only arguments can't both be specified at the same time - Exiting"
     log ""
     print_help
+    exit $error_code
   fi
 
   # Check if --override-thresholds and --scrub-only were specified at the same - Warn if so
@@ -797,10 +839,16 @@ print_greeting() {
 
   # Get the SnapRAID Version, The Hostname and the OS Name
   if snapraid_output=$("${snapraid_binary_path}" -V); then
-    snapraid_version="$(awk '{gsub(/v/,""); print $3}' <<< "${snapraid_output}")"
+    snapraid_version="$(awk '{gsub(/v/,""); print $3}' <<<"${snapraid_output}")"
   fi
+  # Default the hostname so a failed lookup can never leave the report without one
+  system_hostname="Unknown"
   if is_installed hostname; then
-    system_hostname=$(hostname --fqdn) &> "/dev/null"
+    if ! system_hostname=$(hostname --fqdn 2>"/dev/null"); then
+      system_hostname="Unknown"
+    elif [[ -z "${system_hostname}" ]]; then
+      system_hostname="Unknown"
+    fi
   fi
   if [[ -f "/etc/os-release" ]]; then
     os_name=$(awk -F \" '/^PRETTY_NAME=/ {print $2}' "/etc/os-release")
@@ -828,31 +876,31 @@ print_greeting() {
   fi
 
   # Print Out all Sync Related Parameters if Sync is being Ran
-  if [[ "${sync_only}" == "yes" || ( "${sync_only}" == "no" && "${scrub_only}" == "no" ) ]]; then
+  if [[ "${sync_only}" == "yes" || ("${sync_only}" == "no" && "${scrub_only}" == "no") ]]; then
     log_to_email " * Run-Sync: YES"
     if [[ "${sync_pre_hash}" == "yes" ]]; then
       log_to_email " * Sync Pre-Hash: YES"
     else
       log_to_email " * Sync Pre-Hash: NO"
     fi
-    if [[ "${force_zero}" == "yes" ]]; then 
+    if [[ "${force_zero}" == "yes" ]]; then
       log_to_email " * Sync Force-Zero: YES"
-    fi 
+    fi
     if [[ "${force_empty}" == "yes" ]]; then
       log_to_email " * Sync Force-Empty: YES"
     fi
     if [[ "${force_uuid}" == "yes" ]]; then
       log_to_email " * Sync Force-UUID: YES"
-    fi 
+    fi
     if [[ "${force_nocopy}" == "yes" ]]; then
       log_to_email " * Sync Force-No-Copy: YES"
-    fi 
+    fi
   else
     log_to_email " * Run-Sync: NO"
   fi
 
   # Print Out all Scrub Releated Parameters if Scrub is being Ran
-  if [[ "${scrub_only}" == "yes" || ( "${sync_only}" == "no" && "${scrub_only}" == "no" ) ]]; then
+  if [[ "${scrub_only}" == "yes" || ("${sync_only}" == "no" && "${scrub_only}" == "no") ]]; then
     log_to_email " * Run-Scrub: YES"
     log_to_email " * Scrub-Percent:" $scrub_percent
     log_to_email " * Scrub-Age:" $scrub_age "days and older"
@@ -926,11 +974,11 @@ print_greeting() {
 
   # Print out whether the Emails/Calls to the Notification hook are disable
   if [[ "${disable_emails_on_success}" == "yes" ]]; then
-    log_to_email " * Emails/Notification Hook(s) on Success: YES"
+    log_to_email " * Emails/Notification Hook(s) on Success: NO"
   else
     log_to_email " * Emails/Notification Hook(s) on Success: YES"
   fi
-    
+
   # Print Start and Stop Hooks if Being Used
   if [[ -n "${start_hook1:-}" || -n "${end_hook1:-}" || -n "${notification_hook1:-}" ]]; then
     log_to_email "Hooks:"
@@ -983,7 +1031,7 @@ initial_status_check() {
     notify_of_warning "SnapRAID-DAILY: SnapRAID In Use!"
     clean_up_logfiles
     exit $already_in_use_code
-  
+
   # Scenario 2 - Check if the important parameters above are not defined
   elif [[ -z "${status_exit_code}" || -z "${touch_required_count}" ]]; then
     log_to_email_time "Unexpected Status Output - Exiting..."
@@ -999,7 +1047,7 @@ initial_status_check() {
     if [[ "${scrub_only}" == "no" ]]; then
       log_to_email_time "Sync Already in Progress"
       log_to_email_time "Status Exit Code:" "${status_exit_code}"
-      log_to_email_time "Continuing..." 
+      log_to_email_time "Continuing..."
     else
       log_to_email_time "Sync Already in Progress but Scrub-Only is selected"
       log_to_email_time "Status Exit Code:" "${status_exit_code}"
@@ -1086,7 +1134,7 @@ check_array_for_changes_and_thresholds() {
 
   # Copy the diff command logfile so it can be used to record the sync changes later
   if [[ "${include_diff_in_email}" == "yes" ]]; then
-    cp "${diff_command_logfile}" "${sync_changes_log}" 
+    cp "${diff_command_logfile}" "${sync_changes_log}"
   fi
 
   # Check the Exit Status of the Diff Command to see if a sync is required or not
@@ -1112,29 +1160,28 @@ check_array_for_changes_and_thresholds() {
 
     # Check For Either Threshold being greater than zero AND exceeded...
     # For moves consider both the number moved AND relocated
-    elif [[ ($number_removed -gt $deletion_threshold && $deletion_threshold -gt 0)  || \
-            ($((number_moved+number_relocated)) -gt $moved_threshold && $moved_threshold -gt 0) || \
-            ($number_updated -gt $updated_threshold && $updated_threshold -gt 0) ]]
-    then 
+    elif [[ ($number_removed -gt $deletion_threshold && $deletion_threshold -gt 0) ||
+      ($((number_moved + number_relocated)) -gt $moved_threshold && $moved_threshold -gt 0) ||
+      ($number_updated -gt $updated_threshold && $updated_threshold -gt 0) ]]; then
       log_to_email ""
       log_to_email_time "One or more Thresholds Exceeded"
       log_to_email " * Deleted: $number_removed"
-      log_to_email " * Moved/Relocated: $((number_moved+number_relocated))"
+      log_to_email " * Moved/Relocated: $((number_moved + number_relocated))"
       log_to_email " * Updated: $number_updated"
 
       # Print Whether Thresholds have been disabled or not
       if [[ $deletion_threshold -gt 0 ]]; then
         log_to_email " * Deletion Threshold: $deletion_threshold"
       else
-        log_to_email " * Deletion Threshold: Disabled" 
+        log_to_email " * Deletion Threshold: Disabled"
       fi
       if [[ $moved_threshold -gt 0 ]]; then
-      log_to_email " * Moved/Relocated Threshold: $moved_threshold"
+        log_to_email " * Moved/Relocated Threshold: $moved_threshold"
       else
         log_to_email " * Moved/Relocated Threshold: Disabled"
       fi
       if [[ $updated_threshold -gt 0 ]]; then
-       log_to_email " * Updated Threshold: $updated_threshold"
+        log_to_email " * Updated Threshold: $updated_threshold"
       else
         log_to_email " * Updated Threshold: Disabled"
       fi
@@ -1166,6 +1213,16 @@ check_array_for_changes_and_thresholds() {
   fi
 }
 
+# Print the error counts reported by a Sync to the email log
+log_sync_error_counts() {
+  log_to_email " * I/O Errors: $io_errors"
+  log_to_email " * Data Errors: $data_errors"
+  log_to_email " * Soft Errors: $soft_errors"
+  if [[ "${sync_pre_hash}" == "yes" && "${force_nocopy}" == "no" ]]; then
+    log_to_email " * Hash Errors: $hash_errors"
+  fi
+}
+
 # Sync Array Function
 sync_array() {
   if [[ "${sync_required}" == "yes" ]]; then
@@ -1182,10 +1239,10 @@ sync_array() {
 
     # Compute the Run-Time of the Sync Command for the Email
     sync_finish_seconds=$(date +%s)
-    sync_runtime=$((sync_finish_seconds-sync_start_seconds))
+    sync_runtime=$((sync_finish_seconds - sync_start_seconds))
     sync_runtime_hours=$((sync_runtime / 3600))
-    sync_runtime_minutes=$(( (sync_runtime % 3600) / 60 ))
-    sync_runtime_seconds=$(( (sync_runtime % 3600) % 60 ))
+    sync_runtime_minutes=$(((sync_runtime % 3600) / 60))
+    sync_runtime_seconds=$(((sync_runtime % 3600) % 60))
     log_to_email_time "Sync Completed on $(date +%d/%m/%Y)"
     log_to_email_time "Duration: $sync_runtime_hours hours, $sync_runtime_minutes minutes, $sync_runtime_seconds seconds"
 
@@ -1203,14 +1260,9 @@ sync_array() {
     equal_file_number=$(awk -F ":" '/^summary:equal:/ {print $3}' "${sync_command_logfile}")
 
     # 1. Check to see if Files were modified during the sync - Exit if so
-    if grep -qw "WARNING! You cannot modify files" "${sync_command_logfile}" ; then 
+    if grep -qw "WARNING! You cannot modify files" "${sync_command_logfile}"; then
       log_to_email_time "Sync - File(s) Modified During Sync"
-      log_to_email " * I/O Errors: $io_errors"
-      log_to_email " * Data Errors: $data_errors"
-      log_to_email " * Soft Errors: $soft_errors"
-      if [[ "${sync_pre_hash}" == "yes" && "${force_nocopy}" == "no" ]]; then
-        log_to_email " * Hash Errors: $hash_errors"
-      fi
+      log_sync_error_counts
       log_to_email_time "Sync Output Log is attached..."
       log_to_email ""
       run_end_hooks
@@ -1219,16 +1271,10 @@ sync_array() {
       exit $files_modified_during_sync_code
 
     # 2: Check for any undefined parameters - exit if so. Only consider hash errors if not using sync_pre_hash and force_nocopy
-    elif [[ -z "${io_errors}" || -z "${data_errors}" || -z "${soft_errors}" || -z "${sync_exit_status}" || -z "${total_file_number}" || \
-            -z "${equal_file_number}" || ("${sync_pre_hash}" == "yes" && "${force_nocopy}" == "no" && -z "${hash_errors}") ]]
-    then
+    elif [[ -z "${io_errors}" || -z "${data_errors}" || -z "${soft_errors}" || -z "${sync_exit_status}" || -z "${total_file_number}" ||
+      -z "${equal_file_number}" || ("${sync_pre_hash}" == "yes" && "${force_nocopy}" == "no" && -z "${hash_errors}") ]]; then
       log_to_email_time "Unexpected Output from Sync - Please Investigate"
-      log_to_email " * I/O Errors: $io_errors"
-      log_to_email " * Data Errors: $data_errors"
-      log_to_email " * Soft Errors: $soft_errors"
-      if [[ "${sync_pre_hash}" == "yes" && "${force_nocopy}" == "no" ]]; then
-        log_to_email " * Hash Errors: $hash_errors"
-      fi
+      log_sync_error_counts
       log_to_email_time "Sync Output Log is attached..."
       log_to_email ""
       run_end_hooks
@@ -1237,16 +1283,10 @@ sync_array() {
       exit $error_code
 
     # 3: Exit if any of the number of errors above are non-zero or if the exit status is unexpected
-    elif [[ $io_errors != 0  ||  $data_errors != 0  ||  $soft_errors != 0  ||  "${sync_exit_status}" != "ok" || \
-          ("${sync_pre_hash}" == "yes" && "${force_nocopy}" == "no" && $hash_errors != 0) ]]
-    then
+    elif [[ $io_errors != 0 || $data_errors != 0 || $soft_errors != 0 || "${sync_exit_status}" != "ok" ||
+      ("${sync_pre_hash}" == "yes" && "${force_nocopy}" == "no" && $hash_errors != 0) ]]; then
       log_to_email_time "Sync Log Reports Error(s) - Please Investigate"
-      log_to_email " * I/O Errors: $io_errors"
-      log_to_email " * Data Errors: $data_errors"
-      log_to_email " * Soft Errors: $soft_errors"
-      if [[ "${sync_pre_hash}" == "yes" && "${force_nocopy}" == "no" ]]; then
-        log_to_email " * Hash Errors: $hash_errors"
-      fi
+      log_sync_error_counts
       log_to_email " * Exit Status:" "${sync_exit_status}"
       log_to_email_time "Sync Output Log is attached..."
       log_to_email ""
@@ -1264,12 +1304,7 @@ sync_array() {
     else
       # Print Out the Changes to Email Output
       log_to_email_time "Sync was Successful"
-      log_to_email " * I/O Errors: $io_errors"
-      log_to_email " * Data Errors: $data_errors"
-      log_to_email " * Soft Errors: $soft_errors"
-      if [[ "${sync_pre_hash}" == "yes" && "${force_nocopy}" == "no" ]]; then
-        log_to_email " * Hash Errors: $hash_errors"
-      fi
+      log_sync_error_counts
       log_to_email " * Exit Status:" "${sync_exit_status}"
       log_to_email_time "Array Changes Found & Updated:"
       log_to_email " * Added: $number_added"
@@ -1277,7 +1312,7 @@ sync_array() {
       log_to_email " * Updated: $number_updated"
       log_to_email " * Moved: $number_moved"
       log_to_email " * Copied: $number_copied"
-      log_to_email " * Relocated: $number_copied"
+      log_to_email " * Relocated: $number_relocated"
       log_to_email " * Restored: $number_restored"
       log_to_email ""
     fi
@@ -1296,7 +1331,7 @@ scrub_array() {
 
   # Copy the diff command logfile so it can be used to record the sync changes later
   if [[ "${include_diff_in_email}" == "yes" ]]; then
-    cp "${diff_command_logfile}" "${scrub_changes_log}" 
+    cp "${diff_command_logfile}" "${scrub_changes_log}"
   fi
 
   # Check if there are no Moved, Removed, Relocated or Updated Files. Added or Copied are OK for scrubbing
@@ -1314,10 +1349,10 @@ scrub_array() {
 
     # Compute the Run-Time of the Scrub Command
     scrub_finish_seconds=$(date +%s)
-    scrub_runtime=$((scrub_finish_seconds-scrub_start_seconds))
+    scrub_runtime=$((scrub_finish_seconds - scrub_start_seconds))
     scrub_runtime_hours=$((scrub_runtime / 3600))
-    scrub_runtime_minutes=$(( (scrub_runtime % 3600) / 60 ))
-    scrub_runtime_seconds=$(( (scrub_runtime % 3600) % 60 ))
+    scrub_runtime_minutes=$(((scrub_runtime % 3600) / 60))
+    scrub_runtime_seconds=$(((scrub_runtime % 3600) % 60))
     log_to_email_time "Scrub Completed at $(date +%d/%m/%Y)"
     log_to_email_time "Duration: $scrub_runtime_hours hours, $scrub_runtime_minutes minutes, $scrub_runtime_seconds seconds"
 
@@ -1399,12 +1434,12 @@ get_number_of_hooks() {
   local N_hooks=0
 
   # Loop Through Defined Hooks in Config File to find out how many are defined
-  for ((i=1; i<=max_hooks+1; i++)); do
+  for ((i = 1; i <= max_hooks + 1; i++)); do
     local hook="${1}"$i
 
     # Check the hook script exists and is executable
     if [[ -n "${!hook:-}" && -x "${!hook:-}" ]]; then
-      N_hooks=$((N_hooks+1))
+      N_hooks=$((N_hooks + 1))
 
       # Check if the max number of suppVorted hooks has been reached
       if [[ $i -gt $max_hooks ]]; then
@@ -1457,7 +1492,7 @@ run_start_hooks() {
     log_to_email "##############################"
 
     # Loop through each start hook
-    for ((i=1; i<=N_start_hooks; i++)); do
+    for ((i = 1; i <= N_start_hooks; i++)); do
       local start_hook="start_hook"$i
       log_to_email_time "Calling Start Hook $i/$N_start_hooks..."
 
@@ -1490,15 +1525,15 @@ run_end_hooks() {
     log_to_email "# SnapRAID-DAILY: End Hook(s)"
     log_to_email "##############################"
     local error_count=0
- 
+
     # Loop through each end hook
-    for ((i=1; i<=N_end_hooks; i++)); do
+    for ((i = 1; i <= N_end_hooks; i++)); do
       local end_hook="end_hook"$i
       log_to_email_time "Calling End Hook $i/$N_end_hooks..."
 
       # Run End Hook Directly with "end" argument & check error code
       if ! "${!end_hook}" "end"; then
-        error_count=$((error_count+1))
+        error_count=$((error_count + 1))
         log_to_email_time "End Hook $i/$N_end_hooks ended in error"
         log_to_email ""
       else
@@ -1539,7 +1574,7 @@ generate_smart_report() {
       fi
     else
       snapraid_smart_report
-    fi    
+    fi
     log_to_email ""
   fi
 }
@@ -1558,14 +1593,14 @@ spin_down_hdd_disks() {
         log_to_email "as root."
       else
         snapraid_spin_down_disks "non_root"
-      fi 
+      fi
     else
       snapraid_spin_down_disks
     fi
     log_to_email ""
   fi
 }
- 
+
 # Call Notification Hook(s)
 run_notification_hooks() {
   if [[ $N_notification_hooks != 0 ]]; then
@@ -1576,15 +1611,14 @@ run_notification_hooks() {
     local notification_attachment="${3:-}"
 
     # Only run the notification hooks if enabled or in the case of a warning
-    if [[ ( "${disable_emails_on_success}" == "no" ) || \
-          ( "${disable_emails_on_success}" == "yes" && -n "${notification_attachment}" ) ]]
-    then
+    if [[ ("${disable_emails_on_success}" == "no") ||
+      ("${disable_emails_on_success}" == "yes" && -n "${notification_attachment}") ]]; then
       log "##############################"
       log "# SnapRAID-DAILY: Notification Hook(s)"
       log "##############################"
 
       # Loop through all defined hooks
-      for ((i=1; i<=N_notification_hooks; i++)); do
+      for ((i = 1; i <= N_notification_hooks; i++)); do
         local notification_hook="notification_hook"$i
 
         # Call the Custom Notification Hook Script if one was given
@@ -1618,23 +1652,22 @@ include_differences_in_email() {
     if [[ -s "${diff_changes_log}" ]]; then
 
       # Need to get the changes again
-      number_equal=$( awk -F ":" '/^summary:equal:/ {print $3}' "${diff_changes_log}")
-      number_added=$( awk -F ":" '/^summary:added:/ {print $3}' "${diff_changes_log}")
-      number_removed=$( awk -F ":" '/^summary:removed:/ {print $3}' "${diff_changes_log}")
-      number_updated=$( awk -F ":" '/^summary:updated:/ {print $3}' "${diff_changes_log}")
-      number_moved=$( awk -F ":" '/^summary:moved:/ {print $3}' "${diff_changes_log}")
-      number_copied=$( awk -F ":" '/^summary:copied:/ {print $3}' "${diff_changes_log}")
-      number_relocated=$( awk -F ":" '/^summary:relocated:/ {print $3}' "${diff_changes_log}")
-      number_restored=$( awk -F ":" '/^summary:restored:/ {print $3}' "${diff_changes_log}")
+      number_equal=$(awk -F ":" '/^summary:equal:/ {print $3}' "${diff_changes_log}")
+      number_added=$(awk -F ":" '/^summary:added:/ {print $3}' "${diff_changes_log}")
+      number_removed=$(awk -F ":" '/^summary:removed:/ {print $3}' "${diff_changes_log}")
+      number_updated=$(awk -F ":" '/^summary:updated:/ {print $3}' "${diff_changes_log}")
+      number_moved=$(awk -F ":" '/^summary:moved:/ {print $3}' "${diff_changes_log}")
+      number_copied=$(awk -F ":" '/^summary:copied:/ {print $3}' "${diff_changes_log}")
+      number_relocated=$(awk -F ":" '/^summary:relocated:/ {print $3}' "${diff_changes_log}")
+      number_restored=$(awk -F ":" '/^summary:restored:/ {print $3}' "${diff_changes_log}")
 
       # Print a Banner and include the changes in the main logfile
       log_to_email ""
       log_to_email "##############################"
       log_to_email "# SnapRAID-DAILY: File Differences"
       log_to_email "##############################"
-      if [[ $number_added == 0 && $number_removed == 0 && $number_updated == 0 && $number_moved == 0 && \
-            $number_copied == 0 && $number_relocated == 0 && $number_restored == 0 ]]
-      then
+      if [[ $number_added == 0 && $number_removed == 0 && $number_updated == 0 && $number_moved == 0 &&
+        $number_copied == 0 && $number_relocated == 0 && $number_restored == 0 ]]; then
         log_to_email_time "No Changes since the last sync."
       else
         log_to_email_time "These are the file differences since the last sync."
@@ -1691,8 +1724,7 @@ notify_of_success() {
     else
       success_subject="SnapRAID-DAILY: Nothing to Sync"
     fi
-  elif [[ $scrub_only == "yes" ]]
-  then
+  elif [[ $scrub_only == "yes" ]]; then
     if [[ $nothing_to_scrub == "yes" ]]; then
       success_subject="SnapRAID-DAILY: Nothing to Scrub"
     else
@@ -1763,7 +1795,7 @@ notify_of_warning() {
   fi
 }
 
-# Send Emails using mutt 
+# Send Emails using mutt
 send_email() {
   local email_subject="${1}"
 
@@ -1779,14 +1811,14 @@ send_email() {
   fi
 
   # Generate mutt args
-  mutt_args=( -F "${muttrc_path}" -s "${email_subject}" )
+  mutt_args=(-F "${muttrc_path}" -s "${email_subject}")
   if [[ -n "${email_attachment:-}" ]]; then
-    mutt_args+=( -a "${email_attachment}" -- )
+    mutt_args+=(-a "${email_attachment}" --)
   fi
 
   # Call mutt to send the email
   log "Emailing ${email_address}..."
-  if mutt "${mutt_args[@]}" "${email_address}" < "${main_logfile}"; then
+  if mutt "${mutt_args[@]}" "${email_address}" <"${main_logfile}"; then
     log "Email Sent Successfully"
     log ""
   else
@@ -1798,9 +1830,9 @@ send_email() {
 # Clean Up Log-Files Function
 clean_up_logfiles() {
   log "Removing /tmp files..."
-  local logfiles=( "${main_logfile}" "${status_command_logfile}" "${scrub_command_logfile}" \
-                "${sync_command_logfile}" "${touch_command_logfile}" "${diff_command_logfile}" \
-                "${main_logfile_without_diff}" "${sync_changes_log}" "${scrub_changes_log}")
+  local logfiles=("${main_logfile}" "${status_command_logfile}" "${scrub_command_logfile}"
+    "${sync_command_logfile}" "${touch_command_logfile}" "${diff_command_logfile}"
+    "${sync_changes_log}" "${scrub_changes_log}")
   for file in "${logfiles[@]}"; do
     rm -f -- "${file}" &>"/dev/null"
   done
@@ -1810,4 +1842,3 @@ clean_up_logfiles() {
 # CALL MAIN FUNCTION
 ###################################################
 main "$@"
-
