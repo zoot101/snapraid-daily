@@ -6,7 +6,7 @@ enabled as the services are not intended to be ran on startup,
 but rather via the timer files alone.
 
 Note the package installation will install all of these files
-into **/etc/systemd/system/** by default. If installing manually
+into **/usr/lib/systemd/system/** by default. If installing manually
 copy the timer and service file desired into **/etc/systemd/system/**
 manually.
 
@@ -82,7 +82,7 @@ This is probably fine for most users, however if one wants to run
 snapraid as a different user other than root, some further configuration
 is required, namely:
 
-* Create a directory **/etc/systemd/snapraid-.service.d/**    
+* Create a directory **/etc/systemd/system/snapraid-.service.d/**    
 * Create a file called **user.conf**, or (anything**.conf**)    
 * Put the following into that file and place it in the above directory    
 
