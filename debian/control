@@ -10,7 +10,7 @@ Standards-Version: 4.6.2
 Homepage: https://github.com/zoot101/snapraid-daily
 
 Package: snapraid-daily
-Architecture: any
+Architecture: all
 Pre-Depends:
  debconf (>=1.5.77),
 Depends:
