@@ -1,3 +1,56 @@
+snapraid-daily (1.7.3-1) stable; urgency=medium
+
+  * Fixed a duplicated line in the email greeting that reported
+    "Emails/Notification Hook(s) on Success: YES" even when
+    disable_emails_on_success was set to yes.
+
+  * Fixed the relocated file count in the sync summary, which
+    printed the number of copied files instead.
+
+  * Invalid arguments now exit with an error status. The help
+    function exited successfully, so a misused option, a missing
+    config file and a conflicting pair of options all returned 0.
+
+  * Fixed thresholds written with a leading zero (for example 08)
+    being silently ignored: the arithmetic test failed and the run
+    carried on as though no threshold had been exceeded.
+
+  * The update check compares versions field by field, so a 1.7.10
+    release is no longer considered newer than 2.0.0. It also has
+    connect and total timeouts, so an unreachable github cannot
+    hold the run open.
+
+  * A failed FQDN lookup no longer aborts the run; the report shows
+    "Unknown" as the hostname instead.
+
+  * Removed an unused temporary logfile, a repeated validation
+    check on the copied file count, and an unreachable negative
+    scrub_age branch.
+
+  * Folded the four identical sync error count blocks into one
+    helper, so the hash error condition exists in one place.
+
+  * Style pass across the script: whitespace and formatting only,
+    no change in behaviour.
+
+  * The services no longer carry an [Install] section, so
+    "systemctl enable snapraid-daily.service" can no longer run a
+    sync at every boot; the script is driven by the timers. They
+    also run at Nice=19 now, so a long sync or scrub keeps out of
+    the way of other CPU users - the disk is still shared, which
+    these units cannot change.
+
+  * The package is now Architecture: all, since it ships no
+    compiled code.
+
+  * Corrected the --force-nocopy short option in the man page,
+    finished the truncated --force-empty line in the help text,
+    and corrected the installed unit directory in the unit README.
+
+  * VERSION now reads 1.7.3; the 1.7.2 tarball still carried 1.7.0.
+
+ -- Mark <mark9000@fastmail.org>  Fri, 01 Jan 2027 20:27:07 +0000
+
 snapraid-daily (1.7.2-1) stable; urgency=medium
 
   * Fixed the case if the script was called with the -f or
